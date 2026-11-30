@@ -35,7 +35,7 @@ func Build(mgr *wa.Manager) *mcp.Server {
 	// --- messaging ---
 	mcp.AddTool(s, withUI(&mcp.Tool{Name: "whatsapp_send_text", Description: "Send a WhatsApp text message."}),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in sendTextArgs) (*mcp.CallToolResult, any, error) {
-			id, err := mgr.SendText(ctx, acct(ctx), in.Number, in.Text)
+			id, err := mgr.SendTextMentioning(ctx, acct(ctx), in.Number, in.Text, in.Mentions, in.MentionAll)
 			if err != nil {
 				return done(nil, err)
 			}
@@ -123,7 +123,7 @@ func Build(mgr *wa.Manager) *mcp.Server {
 		})
 
 	mcp.AddTool(s, withUI(&mcp.Tool{
-		Name: "whatsapp_sync_chat_history",
+		Name:        "whatsapp_sync_chat_history",
 		Description: "Request older message history for a specific chat from the primary WhatsApp phone (on-demand history sync, up to 50 messages preceding the oldest stored message in that chat). After calling this, wait a few seconds and call whatsapp_find_messages again.",
 	}), func(ctx context.Context, _ *mcp.CallToolRequest, in syncChatHistoryArgs) (*mcp.CallToolResult, any, error) {
 		a := acct(ctx)
@@ -581,10 +581,11 @@ func acct(ctx context.Context) string { return oauth.SubFromContext(ctx) }
 type emptyArgs struct{}
 
 type sendTextArgs struct {
-	Number string `json:"number" jsonschema:"WhatsApp number or JID"`
-	Text   string `json:"text" jsonschema:"Message text"`
+	Number     string   `json:"number" jsonschema:"WhatsApp number or JID"`
+	Text       string   `json:"text" jsonschema:"Message text"`
+	Mentions   []string `json:"mentions,omitempty" jsonschema:"Numbers or JIDs to mention; they get notified. Write @<number> in the text to show the tag"`
+	MentionAll bool     `json:"mention_all,omitempty" jsonschema:"In a group, mention and notify every member"`
 }
-
 
 type sendCarouselArgs struct {
 	Number       string            `json:"number" jsonschema:"WhatsApp number or JID"`

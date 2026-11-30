@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -737,6 +738,12 @@ func resolveJID(s string) (types.JID, error) {
 
 // SendText sends a plain text message; returns the sent message ID.
 func (m *Manager) SendText(ctx context.Context, account, to, text string) (string, error) {
+	return m.SendTextMentioning(ctx, account, to, text, nil, false)
+}
+
+// SendTextMentioning sends a text that notifies the mentioned people. mentions
+// are numbers or JIDs; mentionAll mentions every member of the group `to`.
+func (m *Manager) SendTextMentioning(ctx context.Context, account, to, text string, mentions []string, mentionAll bool) (string, error) {
 	cli, err := m.clientFor(ctx, account)
 	if err != nil {
 		return "", err
@@ -745,11 +752,66 @@ func (m *Manager) SendText(ctx context.Context, account, to, text string) (strin
 	if err != nil {
 		return "", err
 	}
-	resp, err := cli.SendMessage(ctx, jid, &waE2E.Message{Conversation: proto.String(text)})
+	mentioned, err := resolveMentions(mentions)
+	if err != nil {
+		return "", err
+	}
+	if mentionAll {
+		if jid.Server != types.GroupServer {
+			return "", fmt.Errorf("mention_all needs a group, got %s", jid)
+		}
+		info, err := cli.GetGroupInfo(ctx, jid)
+		if err != nil {
+			return "", err
+		}
+		mentioned = append(mentioned, groupMembersExcept(info.Participants, cli.Store.GetJID(), cli.Store.GetLID())...)
+	}
+	resp, err := cli.SendMessage(ctx, jid, textMessage(text, mentioned))
 	if err != nil {
 		return "", err
 	}
 	return resp.ID, nil
+}
+
+func resolveMentions(mentions []string) ([]types.JID, error) {
+	jids := make([]types.JID, 0, len(mentions))
+	for _, m := range mentions {
+		jid, err := resolveJID(m)
+		if err != nil {
+			return nil, err
+		}
+		jids = append(jids, jid)
+	}
+	return jids, nil
+}
+
+func groupMembersExcept(participants []types.GroupParticipant, self ...types.JID) []types.JID {
+	members := make([]types.JID, 0, len(participants))
+	for _, p := range participants {
+		if slices.ContainsFunc(self, func(s types.JID) bool { return s.User != "" && s.User == p.JID.User }) {
+			continue
+		}
+		members = append(members, p.JID)
+	}
+	return members
+}
+
+// textMessage is a plain Conversation unless someone is mentioned, since only
+// an extended text carries the mention list WhatsApp notifies.
+func textMessage(text string, mentioned []types.JID) *waE2E.Message {
+	if len(mentioned) == 0 {
+		return &waE2E.Message{Conversation: proto.String(text)}
+	}
+	ids := make([]string, 0, len(mentioned))
+	for _, j := range mentioned {
+		if !slices.Contains(ids, j.String()) {
+			ids = append(ids, j.String())
+		}
+	}
+	return &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{
+		Text:        proto.String(text),
+		ContextInfo: &waE2E.ContextInfo{MentionedJID: ids},
+	}}
 }
 
 // SendResult reports an interactive send: the message ID and whether the
@@ -793,7 +855,6 @@ func (m *Manager) SendButtons(ctx context.Context, account, to string, spec Butt
 	}
 	return SendResult{ID: resp.ID, Fallback: true, Err: err.Error()}, nil
 }
-
 
 // SendCarousel sends a multi-card horizontal carousel message.
 // Uses the same NativeFlow interactive stanza nodes as SendButtons.
