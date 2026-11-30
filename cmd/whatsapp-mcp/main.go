@@ -143,7 +143,7 @@ func main() {
 				fatal(err)
 			}
 		}
-		mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)
+		mcpHandler := newMCPHandler(srv)
 		httpSrv := &http.Server{
 			Addr:              ":" + cfg.Port,
 			Handler:           oauthMux(cfg, oauthStore, mgr, mcpHandler, gwAccounts),
@@ -182,7 +182,7 @@ func serveGateway(ctx context.Context, cfg config.Config, st *store.Store, mgr *
 		Pairing:  gateway.NewPairing(st, mgr),
 		Limiter:  mcpserver.NewSendLimiter(cfg.SendRatePerMinute, cfg.SendRateBurst),
 	})
-	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)
+	mcpHandler := newMCPHandler(srv)
 	httpSrv := &http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           gateway.NewMux(verifier, mcpHandler),
