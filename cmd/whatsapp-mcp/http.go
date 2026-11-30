@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/AriOliv/whatsapp-mcp/internal/config"
 	"github.com/AriOliv/whatsapp-mcp/internal/formweb"
 	"github.com/AriOliv/whatsapp-mcp/internal/httpapi"
@@ -77,4 +79,13 @@ func oauthMux(cfg config.Config, st *oauth.Store, mgr *wa.Manager, mcpHandler ht
 	}
 	mux.Handle("GET /healthz", healthHandler(mgr))
 	return mux
+}
+
+// newMCPHandler serves MCP without sessions. Every tool reads its caller from
+// the request, and the server never calls back to the client, so nothing needs
+// to outlive a request; a session held in memory would only make each client
+// lose its connection whenever the pod restarts.
+func newMCPHandler(srv *mcp.Server) http.Handler {
+	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv },
+		&mcp.StreamableHTTPOptions{Stateless: true})
 }

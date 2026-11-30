@@ -13,6 +13,7 @@ import (
 	"github.com/AriOliv/whatsapp-mcp/internal/oauth"
 	"github.com/AriOliv/whatsapp-mcp/internal/store"
 	"github.com/AriOliv/whatsapp-mcp/internal/wa"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func TestSettingsFor(t *testing.T) {
@@ -151,5 +152,30 @@ func TestOAuthMuxHonorsTrustProxyHops(t *testing.T) {
 	}
 	if got := register("100.64.0.2"); got != http.StatusCreated {
 		t.Fatalf("TRUST_PROXY_HOPS did not reach the OAuth handlers: second client got %d", got)
+	}
+}
+
+func TestMCPCallSurvivesServerRestart(t *testing.T) {
+	srv := mcp.NewServer(&mcp.Implementation{Name: "t", Version: "0"}, nil)
+	mcp.AddTool(srv, &mcp.Tool{Name: "ping"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "pong"}}}, nil, nil
+	})
+	restarted := httptest.NewServer(newMCPHandler(srv))
+	defer restarted.Close()
+
+	req, _ := http.NewRequest(http.MethodPost, restarted.URL,
+		strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ping","arguments":{}}}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Mcp-Session-Id", "session-from-the-previous-process")
+	req.Header.Set("Mcp-Protocol-Version", "2025-06-18")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "pong") {
+		t.Fatalf("call after restart: status %d body %s", resp.StatusCode, body)
 	}
 }
