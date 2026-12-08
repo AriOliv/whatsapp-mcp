@@ -179,3 +179,19 @@ func TestMCPCallSurvivesServerRestart(t *testing.T) {
 		t.Fatalf("call after restart: status %d body %s", resp.StatusCode, body)
 	}
 }
+
+func TestHealthzTellsPairedFromConnected(t *testing.T) {
+	src := fakeHealth{
+		{Account: "5511111111111", State: wa.AccountConnected},
+		{Account: "5522222222222", State: wa.AccountReconnecting},
+		{Account: "5533333333333", State: wa.AccountReconnecting},
+	}
+	rec := httptest.NewRecorder()
+	healthHandler(src)(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	body := rec.Body.String()
+	for _, want := range []string{`"paired":3`, `"connected":1`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("healthz lacks %s: %s", want, body)
+		}
+	}
+}

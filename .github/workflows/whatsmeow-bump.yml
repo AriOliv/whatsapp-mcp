@@ -1,0 +1,111 @@
+name: Bump whatsmeow
+
+# WhatsApp retires old client versions and then refuses the connection with
+# "405 Client outdated", which disconnects every account. This keeps the pinned
+# whatsmeow close to upstream: it rebases the fork's patch on upstream, tags the
+# result in the fork and opens a pull request here with the new pin.
+
+on:
+  schedule:
+    - cron: "17 9 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: whatsmeow-bump
+  cancel-in-progress: false
+
+env:
+  FORK: AriOliv/whatsmeow
+  UPSTREAM: https://github.com/tulir/whatsmeow.git
+  BRANCH: chore/whatsmeow-bump
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Rebase the fork's patch on upstream
+        id: fork
+        env:
+          DEPLOY_KEY: ${{ secrets.WHATSMEOW_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/whatsmeow
+          chmod 600 ~/.ssh/whatsmeow
+          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/whatsmeow -o IdentitiesOnly=yes"
+
+          current=$(go list -m -f '{{.Replace.Version}}' go.mau.fi/whatsmeow)
+          pinned=${current##*-}
+
+          git clone --quiet "git@github.com:${FORK}.git" "$RUNNER_TEMP/whatsmeow"
+          cd "$RUNNER_TEMP/whatsmeow"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream "$UPSTREAM"
+          git fetch --quiet upstream main
+
+          # The pin is upstream plus exactly one commit: the fork's patch.
+          git checkout --quiet "$pinned"
+          if [ "$(git rev-parse HEAD~1)" = "$(git rev-parse upstream/main)" ]; then
+            echo "The pin already sits on upstream main."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git rebase --quiet --onto upstream/main HEAD~1
+
+          sha=$(git rev-parse HEAD)
+          tag="avenia-$(date -u +%Y%m%d)-${sha:0:7}"
+          git tag "$tag"
+          git push --quiet origin "$tag"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "upstream=$(git rev-parse --short upstream/main)" >> "$GITHUB_OUTPUT"
+
+      - name: Point go.mod at the new commit
+        if: steps.fork.outputs.changed == 'true'
+        env:
+          GOFLAGS: -mod=mod
+          GONOSUMDB: github.com/AriOliv
+          GOPROXY: direct
+        run: |
+          set -euo pipefail
+          go mod edit -replace "go.mau.fi/whatsmeow=github.com/${FORK}@${{ steps.fork.outputs.sha }}"
+          go mod tidy
+
+      - name: Open the pull request
+        if: steps.fork.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --quiet -B "$BRANCH"
+          git add go.mod go.sum
+          git commit --quiet -m "chore(deps): bump whatsmeow to upstream ${{ steps.fork.outputs.upstream }}"
+          git push --quiet --force origin "$BRANCH"
+          if [ -z "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
+            gh pr create --base main --head "$BRANCH" \
+              --title "chore(deps): bump whatsmeow to upstream ${{ steps.fork.outputs.upstream }}" \
+              --body "Weekly bump of the pinned whatsmeow (fork tag \`${{ steps.fork.outputs.tag }}\`), so WhatsApp keeps accepting the client. Pull requests opened by this workflow do not start CI, so the build and tests run in the workflow itself: check its run before merging. After the merge, build and deploy the server."
+          fi
+
+      # Last, so a red run means the bump needs a code change before it merges.
+      - name: Build and test with the new pin
+        if: steps.fork.outputs.changed == 'true'
+        run: |
+          go build ./...
+          go vet ./...
+          go test ./...

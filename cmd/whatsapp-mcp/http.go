@@ -45,11 +45,15 @@ type healthSource interface {
 func healthHandler(src healthSource) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		accounts, connects, disconnects := src.Health()
-		live, needRepair := 0, 0
+		live, needRepair, connected := 0, 0, 0
 		for _, a := range accounts {
-			if a.State == wa.AccountNeedsRepair {
+			switch a.State {
+			case wa.AccountNeedsRepair:
 				needRepair++
-			} else {
+			case wa.AccountConnected:
+				live++
+				connected++
+			default:
 				live++
 			}
 		}
@@ -57,6 +61,7 @@ func healthHandler(src healthSource) http.HandlerFunc {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"ok":           true,
 			"paired":       live,
+			"connected":    connected,
 			"needs_repair": needRepair,
 			"connects":     connects,
 			"disconnects":  disconnects,
