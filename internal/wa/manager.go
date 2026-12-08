@@ -1569,7 +1569,7 @@ func (m *Manager) BlockContact(ctx context.Context, account, number, action stri
 	default:
 		return fmt.Errorf("action must be block|unblock")
 	}
-	_, err = cli.UpdateBlocklist(ctx, jid, act)
+	_, err = cli.UpdateBlocklist(ctx, jid, act, "")
 	return err
 }
 
