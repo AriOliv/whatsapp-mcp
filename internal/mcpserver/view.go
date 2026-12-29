@@ -17,6 +17,7 @@ import (
 
 	"go.mau.fi/whatsmeow/types"
 
+	"github.com/AriOliv/whatsapp-mcp/internal/redact"
 	appstore "github.com/AriOliv/whatsapp-mcp/internal/store"
 	"github.com/AriOliv/whatsapp-mcp/internal/wa"
 )
@@ -82,7 +83,7 @@ func newChatsView(chats []appstore.Chat, previews map[string]appstore.Message, a
 	for _, c := range chats {
 		v := chatView{JID: c.JID, Name: c.Name, LastTSMillis: c.LastTS, Kind: chatKindOf(c.JID)}
 		if m, ok := previews[c.JID]; ok {
-			v.Preview = truncate(m.Body, 120)
+			v.Preview = truncate(redact.Text(m.Body), 120) // mask first: a cut card number is not recognised
 			v.MediaType = m.MediaType
 			v.FromMe = m.FromMe
 		}
@@ -120,8 +121,13 @@ type chatRef struct {
 }
 
 func newMessagesView(chat chatRef, msgs []appstore.Message, names map[string]string, hasMore bool) messagesView {
+	bodies := make([]string, len(msgs))
+	for i, m := range msgs {
+		bodies[i] = m.Body
+	}
+	bodies = redact.Messages(bodies)
 	out := make([]messageView, 0, len(msgs))
-	for _, m := range msgs {
+	for i, m := range msgs {
 		out = append(out, messageView{
 			ID:         m.ID,
 			ChatJID:    m.ChatJID,
@@ -129,7 +135,7 @@ func newMessagesView(chat chatRef, msgs []appstore.Message, names map[string]str
 			SenderName: names[m.SenderJID],
 			FromMe:     m.FromMe,
 			TSMillis:   m.TS,
-			Body:       m.Body,
+			Body:       bodies[i],
 			MediaType:  m.MediaType,
 			HasMedia:   m.MediaType != "",
 		})
@@ -329,7 +335,7 @@ func newSentView(id, to, what, preview string) sentView {
 		ID:       id,
 		To:       to,
 		What:     what,
-		Preview:  truncate(preview, 160),
+		Preview:  truncate(redact.Text(preview), 160),
 		TSMillis: time.Now().UnixMilli(),
 	}
 }
