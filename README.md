@@ -45,6 +45,17 @@ See [`app/README.md`](app/README.md) for the architecture and how to add a card.
 [mcp-apps-guidelines]: https://claude.com/docs/connectors/building/mcp-apps/design-guidelines
 [ext-apps]: https://github.com/modelcontextprotocol/ext-apps
 
+## Sensitive data
+
+Everything a tool returns is sent to the AI provider behind your assistant. Before that, the Go server masks
+card numbers, CVVs and expiry dates, one-time codes, PINs, passwords, common API keys, bank account numbers,
+Aadhaar and PAN numbers in every tool result. This is always on.
+
+It matches patterns, so it can miss things (a secret described in unusual words, or split over many messages).
+It does **not** read images, documents or voice notes: `whatsapp_download_media` sends them to the assistant
+unchecked. The local database, the REST API and the inbound webhook keep the original text. The Node
+implementation in `src/` does not have this filter.
+
 ## Two Modes
 
 | Mode | Transport | "Login" | Best for |
