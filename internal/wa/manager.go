@@ -1764,9 +1764,10 @@ func (m *Manager) acct(account string) string {
 	if m.strict {
 		return ""
 	}
-	// store keys chats/messages by the full account JID string; resolve via client
+	// chats/messages are stored under the phone digits (accountKey), not the
+	// full device JID.
 	if cli := m.clients[m.def]; cli != nil && cli.Store.ID != nil {
-		return cli.Store.ID.String()
+		return accountKey(cli.Store.ID)
 	}
 	return m.def
 }
