@@ -131,7 +131,8 @@ func TestStrictManagerNeverFallsBackToTheDefaultAccount(t *testing.T) {
 			}
 			continue
 		}
-		if gotLookup != cli || gotAcct == "" {
+		// The key must be the bare digits history is saved under, not the device JID.
+		if gotLookup != cli || gotAcct != "5511111111111" {
 			t.Fatalf("non-strict manager must keep the default fallback: lookup=%v acct=%q", gotLookup, gotAcct)
 		}
 	}
